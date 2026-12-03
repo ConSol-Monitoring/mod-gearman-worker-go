@@ -464,7 +464,7 @@ func printVersion(config *config) {
 		return
 	}
 
-	fmt.Fprintf(os.Stdout, "internal check libraries:\n")
+	fmt.Fprintf(os.Stdout, "embedded check libraries:\n")
 	for _, lib := range info.Deps {
 		switch {
 		case strings.Contains(lib.Path, "/check_snclient"),
