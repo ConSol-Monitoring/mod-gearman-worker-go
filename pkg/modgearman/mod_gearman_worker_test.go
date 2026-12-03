@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"sync"
 	"syscall"
 	"testing"
 	time "time"
@@ -19,6 +20,45 @@ const (
 	testPort = "54730"
 	testHost = "127.0.0.1"
 )
+
+func TestRetireWorkersUnderPressure(t *testing.T) {
+	for _, testCase := range []struct {
+		name string
+		cfg  config
+	}{
+		{"load", config{loadLimit1: 1}},
+		{"memory", config{memLimit: 80}},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			cfg := testCase.cfg
+			cfg.minWorker, cfg.maxWorker, cfg.sinkRate = 2, 5, 2
+			pool := &mainWorker{
+				cfg: &cfg, workerMapLock: new(sync.RWMutex), workerMap: make(map[string]*worker),
+				activeWorkers: 5, min1: 2, memTotal: 100, memFree: 20,
+			}
+			// Leave retiring workers registered to simulate jobs spanning several ticks.
+			for i := range cfg.maxWorker {
+				wrk := &worker{}
+				wrk.activeJobs.Store(1)
+				pool.workerMap[fmt.Sprint(i)] = wrk
+			}
+			for tick, want := range []int{2, 3, 3} {
+				if reason := pool.adjustWorkers(); reason == "" {
+					t.Fatal("expected a resource limit")
+				}
+				stopping := 0
+				for _, wrk := range pool.workerMap {
+					if wrk.stopping.Load() {
+						stopping++
+					}
+				}
+				if stopping != want {
+					t.Fatalf("tick %d: %d retiring, want %d", tick, stopping, want)
+				}
+			}
+		})
+	}
+}
 
 func BenchmarkJobs(b *testing.B) {
 	// prepare benchmark

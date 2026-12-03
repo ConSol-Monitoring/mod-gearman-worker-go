@@ -42,6 +42,7 @@ type mainWorker struct {
 	min15               float64
 	memTotal            uint64
 	memFree             uint64
+	resourceLimited     atomic.Bool
 	maxOpenFiles        uint64
 	maxPossibleWorker   int
 	curBallooningWorker int
@@ -122,12 +123,14 @@ func (w *mainWorker) manageWorkers(initialStart int) (reason string) {
 	}
 
 	activeWorkers := 0
+	w.workerMapLock.RLock()
 	totalWorker := len(w.workerMap)
 	for _, w := range w.workerMap {
-		if w.activeJobs > 0 {
+		if w.activeJobs.Load() > 0 {
 			activeWorkers++
 		}
 	}
+	w.workerMapLock.RUnlock()
 	w.activeWorkers = activeWorkers
 	log.Tracef("manageWorkers: total: %d, active: %d (min: %d, max: %d)",
 		totalWorker, activeWorkers, w.cfg.minWorker, w.cfg.maxWorker)
@@ -141,8 +144,8 @@ func (w *mainWorker) manageWorkers(initialStart int) (reason string) {
 		minWorker = initialStart
 	}
 	log.Tracef("manageWorkers: total: %d, active: %d, minWorker: %d", totalWorker, activeWorkers, minWorker)
-	for i := minWorker - len(w.workerMap); i > 0; i-- {
-		log.Tracef("manageWorkers: starting minworker: %d, %d", minWorker-len(w.workerMap), i)
+	for i := minWorker - totalWorker; i > 0; i-- {
+		log.Tracef("manageWorkers: starting minworker: %d, %d", minWorker-totalWorker, i)
 		worker := newWorker("check", w.cfg, w)
 		w.registerWorker(worker)
 		w.idleSince = time.Now()
@@ -154,13 +157,11 @@ func (w *mainWorker) manageWorkers(initialStart int) (reason string) {
 		w.workerUtilization = 0
 	}
 
-	// check if we have too many workers
-	w.adjustWorkerBottomLevel()
+	w.updateLoadAvg()
+	w.updateMemInfo()
+	reason = w.adjustWorkers()
 
-	// check if we need more workers
-	reason = w.adjustWorkerTopLevel()
-
-	newTotalWorker := len(w.workerMap)
+	newTotalWorker := w.workerCount()
 	if newTotalWorker != totalWorker {
 		log.Debugf("adjusted workers: %d (utilization: %d%%)", newTotalWorker, w.workerUtilization)
 	}
@@ -168,33 +169,29 @@ func (w *mainWorker) manageWorkers(initialStart int) (reason string) {
 	return reason
 }
 
-// check if we need more workers and start new ones
-func (w *mainWorker) adjustWorkerTopLevel() (failreason string) {
-	// only if all are busy
-	if w.activeWorkers < len(w.workerMap) {
-		return ""
+func (w *mainWorker) adjustWorkers() string {
+	ok, reason := w.checkLoads()
+	if ok {
+		ok, reason = w.checkMemory()
 	}
-	// do not exceed maxWorker level
-	if len(w.workerMap) >= w.cfg.maxWorker {
-		return ""
-	}
-	// check load levels
-	w.updateLoadAvg()
-	passed, failreason := w.checkLoads()
-	if !passed {
-		return failreason
+	w.resourceLimited.Store(!ok)
+	if !ok {
+		w.idleSince = time.Time{}
+		w.reduceWorkers(true)
+
+		return reason
 	}
 
-	// check memory levels
-	w.updateMemInfo()
-	passed, failreason = w.checkMemory()
-	if !passed {
-		return failreason
-	}
+	total := w.workerCount()
+	if w.activeWorkers < total {
+		w.adjustWorkerBottomLevel(total)
 
+		return ""
+	}
+	w.idleSince = time.Time{}
 	// start new workers at spawn speed
 	for range w.cfg.spawnRate {
-		if len(w.workerMap) >= w.cfg.maxWorker {
+		if w.workerCount() >= w.cfg.maxWorker {
 			break
 		}
 		log.Tracef("manageWorkers: starting one...")
@@ -207,18 +204,15 @@ func (w *mainWorker) adjustWorkerTopLevel() (failreason string) {
 }
 
 // check if we have too many workers (less than 90% UtilizationWatermarkLow) active and above minWorker)
-func (w *mainWorker) adjustWorkerBottomLevel() {
-	if len(w.workerMap) == 0 {
-		return
-	}
+func (w *mainWorker) adjustWorkerBottomLevel(total int) {
 	// below minimum level
-	if len(w.workerMap) <= w.cfg.minWorker {
+	if total <= w.cfg.minWorker {
 		w.idleSince = time.Time{}
 
 		return
 	}
 	// above 90% (UtilizationWatermarkLow) utilization
-	if (w.activeWorkers*100)/len(w.workerMap) >= UtilizationWatermarkLow {
+	if (w.activeWorkers*100)/total >= UtilizationWatermarkLow {
 		w.idleSince = time.Time{}
 
 		return
@@ -234,25 +228,45 @@ func (w *mainWorker) adjustWorkerBottomLevel() {
 		return
 	}
 
-	// reduce workers at sinkrate
+	w.reduceWorkers(false)
+}
+
+func (w *mainWorker) reduceWorkers(includeBusy bool) {
 	sinkRate := w.cfg.sinkRate
 	if sinkRate <= 0 {
 		sinkRate = w.cfg.spawnRate
 	}
-	for range sinkRate {
-		if len(w.workerMap) <= w.cfg.minWorker {
-			break
+	w.workerMapLock.RLock()
+	defer w.workerMapLock.RUnlock()
+	remaining := len(w.workerMap)
+	for _, worker := range w.workerMap {
+		if worker.stopping.Load() {
+			remaining--
 		}
-		// stop first idle worker
-		log.Debugf("manageWorkers: stopping one...")
+	}
+	for _, busy := range []bool{false, true} {
+		if busy && !includeBusy {
+			return
+		}
 		for _, worker := range w.workerMap {
-			if worker.activeJobs == 0 {
-				worker.Shutdown()
-
-				break
+			if remaining <= w.cfg.minWorker || sinkRate <= 0 {
+				return
+			}
+			if (worker.activeJobs.Load() > 0) == busy && worker.stopping.CompareAndSwap(false, true) {
+				remaining--
+				sinkRate--
+				log.Debugf("manageWorkers: retiring worker %s (busy: %t)", worker.id, busy)
+				go worker.Shutdown()
 			}
 		}
 	}
+}
+
+func (w *mainWorker) workerCount() int {
+	w.workerMapLock.RLock()
+	defer w.workerMapLock.RUnlock()
+
+	return len(w.workerMap)
 }
 
 // applyConfigChanges reloads configuration and returns true if config has been reloaded and no restart is required
@@ -459,7 +473,9 @@ func (w *mainWorker) registerWorker(worker *worker) {
 	switch worker.what {
 	case "check":
 		w.workerMapLock.Lock()
-		w.workerMap[worker.id] = worker
+		if !worker.stopping.Load() {
+			w.workerMap[worker.id] = worker
+		}
 		w.workerMapLock.Unlock()
 	case "status":
 		if w.statusWorker != nil {
@@ -559,13 +575,13 @@ func (w *mainWorker) Shutdown(exitState MainStateType) {
 func (w *mainWorker) StopAllWorker(state MainStateType) {
 	w.workerMapLock.RLock()
 	workerNum := len(w.workerMap)
-	w.workerMapLock.RUnlock()
-
 	if workerNum == 0 {
+		w.workerMapLock.RUnlock()
+		w.StopStatusWorker()
+
 		return
 	}
 
-	w.workerMapLock.RLock()
 	exited := make(chan int, workerNum)
 	for _, wrk := range w.workerMap {
 		log.Tracef("worker removed...")

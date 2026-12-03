@@ -22,13 +22,14 @@ func (worker *worker) returnStatus(job libworker.Job) (result []byte, err error)
 	received := string(job.Data())
 	log.Tracef("job data: %s", received)
 
+	total := worker.mainWorker.workerCount()
 	result = []byte(fmt.Sprintf(
 		"%s has %d worker and is working on %d jobs. Version: %s|worker=%d;;;%d;%d jobs=%dc",
 		worker.config.identifier,
-		len(worker.mainWorker.workerMap),
+		total,
 		worker.mainWorker.activeWorkers,
 		VERSION,
-		len(worker.mainWorker.workerMap),
+		total,
 		worker.config.minWorker,
 		worker.config.maxWorker,
 		worker.mainWorker.tasks,

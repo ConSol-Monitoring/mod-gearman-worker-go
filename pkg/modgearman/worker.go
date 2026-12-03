@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"runtime/debug"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	libworker "github.com/appscode/g2/worker"
@@ -14,7 +15,9 @@ type worker struct {
 	id         string
 	what       string
 	worker     *libworker.Worker
-	activeJobs int
+	activeJobs atomic.Int64
+	stopping   atomic.Bool
+	shutdown   sync.Once
 	config     *config
 	mainWorker *mainWorker
 	jobs       []*request
@@ -26,7 +29,6 @@ func newWorker(what string, configuration *config, mainWorker *mainWorker) *work
 	log.Tracef("starting new %sworker", what)
 	worker := &worker{
 		what:       what,
-		activeJobs: 0,
 		config:     configuration,
 		mainWorker: mainWorker,
 	}
@@ -121,11 +123,11 @@ func (worker *worker) doWork(job libworker.Job) (res []byte, err error) {
 	res = []byte("OK")
 	log.Tracef("worker got a job: %s", job.Handle())
 
-	worker.activeJobs++
+	worker.activeJobs.Add(1)
 	received, err := decryptJobData(job.Data(), worker.config.encryption)
 	if err != nil {
 		log.Errorf("decrypt failed: %w", err)
-		worker.activeJobs--
+		worker.activeJobs.Add(-1)
 
 		return nil, err
 	}
@@ -139,7 +141,7 @@ func (worker *worker) doWork(job libworker.Job) (res []byte, err error) {
 
 	if !worker.considerballooning() {
 		answer := worker.executeJob(received)
-		worker.activeJobs--
+		worker.activeJobs.Add(-1)
 		if received.Canceled {
 			logJob(job, received, "canceled", answer)
 			res = make([]byte, 0)
@@ -155,7 +157,7 @@ func (worker *worker) doWork(job libworker.Job) (res []byte, err error) {
 	go func() {
 		defer logPanicExit()
 		defer func() {
-			worker.activeJobs--
+			worker.activeJobs.Add(-1)
 			if received.ballooning {
 				worker.mainWorker.curBallooningWorker--
 				ballooningWorkerCount.Set(float64(worker.mainWorker.curBallooningWorker))
@@ -212,13 +214,7 @@ func (worker *worker) startballooning() bool {
 		return false
 	}
 
-	passed, _ := worker.mainWorker.checkLoads()
-	if !passed {
-		return false
-	}
-
-	passed, _ = worker.mainWorker.checkMemory()
-	if !passed {
+	if worker.mainWorker.resourceLimited.Load() || worker.stopping.Load() {
 		return false
 	}
 
@@ -253,6 +249,9 @@ func (worker *worker) executeJob(received *request) *answer {
 
 // errorHandler gets called if the libworker worker throws an error
 func (worker *worker) errorHandler(err error) {
+	if worker.stopping.Load() {
+		return
+	}
 	if discoErr, ok := errors.AsType[*libworker.WorkerDisconnectError](err); ok {
 		_, addr := discoErr.Server()
 		log.Debugf("worker disconnect: %w from %s", err, addr)
@@ -266,28 +265,21 @@ func (worker *worker) errorHandler(err error) {
 
 // Shutdown and deregister this worker
 func (worker *worker) Shutdown() {
-	log.Debugf("worker shutting down")
-	defer func() {
-		if worker.mainWorker != nil && worker.mainWorker.running {
-			worker.mainWorker.unregisterWorker(worker)
-		}
-	}()
-	if worker.worker != nil {
-		worker.worker.ErrorHandler = nil
-		if worker.activeJobs > 0 {
-			// try to stop gracefully
+	worker.stopping.Store(true)
+	worker.shutdown.Do(func() {
+		log.Debugf("worker shutting down")
+		if worker.worker != nil {
 			worker.worker.Shutdown()
 		}
-		if worker.worker != nil {
-			worker.worker.Close()
+		if worker.mainWorker != nil {
+			worker.mainWorker.unregisterWorker(worker)
 		}
-	}
-	worker.worker = nil
+	})
 }
 
 // Cancel current job(s)
 func (worker *worker) Cancel() {
-	if worker.activeJobs == 0 {
+	if worker.activeJobs.Load() == 0 {
 		return
 	}
 	log.Debugf("worker %s cancling current jobs", worker.id)

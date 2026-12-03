@@ -141,9 +141,9 @@ func Worker(build string) {
 		log.Infof("mod-gearman-worker-go shutdown complete")
 	}()
 
-	workerMap := make(map[string]*worker)
 	initialStart := 0
 	for {
+		workerMap := make(map[string]*worker)
 		exitState, numWorker, newConfig := mainLoop(config, nil, workerMap, initialStart)
 		if exitState != Reload {
 			// make it possible to call main() from tests without exiting the tests
@@ -239,7 +239,7 @@ func mainLoop(cfg *config, osSignalChan chan os.Signal, workerMap map[string]*wo
 			if seconds > 0 {
 				log.Infof(
 					"stats: workers: %4d/%-4d busy: %4d | jobs: %7d | current job rate: %7.2f/s",
-					len(mainworker.workerMap),
+					mainworker.workerCount(),
 					cfg.maxWorker,
 					mainworker.activeWorkers,
 					int64(delta),
@@ -265,7 +265,7 @@ func mainLoop(cfg *config, osSignalChan chan os.Signal, workerMap map[string]*wo
 				fallthrough
 			case Shutdown, ShutdownGraceFully:
 				atomic.StoreInt64(&aIsRunning, 0)
-				numWorker = len(workerMap)
+				numWorker = mainworker.workerCount()
 				adjustWorkerTicker.Stop()
 				printStatsTicker.Stop()
 				// stop worker in background, so we can continue listening to signals
@@ -279,7 +279,7 @@ func mainLoop(cfg *config, osSignalChan chan os.Signal, workerMap map[string]*wo
 			}
 		case <-mainLoopExited:
 			// only restart those who have exited in time
-			numWorker -= len(workerMap)
+			numWorker -= mainworker.workerCount()
 
 			return exit, numWorker, newCfg
 		}
