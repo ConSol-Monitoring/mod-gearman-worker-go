@@ -351,6 +351,9 @@ func initConfiguration(name, build string, helpFunc helpCallback, verifyFunc ver
 		}
 	}
 	config.cleanListAttributes()
+	if config.sinkRate < 0 {
+		config.sinkRate = config.spawnRate
+	}
 
 	if config.debug >= LogLevelDebug {
 		createLogger(config)
@@ -511,7 +514,8 @@ Worker Control:
        --max-worker=<nr>
        --idle-timeout=<nr>
        --max-jobs=<nr>
-       --spawn-rate=<nr>
+       --spawn-rate=<workers/sec> (0 disables dynamic growth)
+       --sink-rate=<workers/sec> (0 disables automatic retirement)
        --backgrounding-threshold=<sec>
        --load_limit1=load1
        --load_limit5=load5

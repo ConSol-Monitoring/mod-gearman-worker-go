@@ -41,6 +41,26 @@ server=hostname2
 	os.Remove("testConfigFile")
 }
 
+func TestSinkRateDefault(t *testing.T) {
+	originalArgs := os.Args
+	t.Cleanup(func() { os.Args = originalArgs })
+	for _, testCase := range []struct {
+		args []string
+		want float64
+	}{
+		{nil, 3},
+		{[]string{"--spawn-rate=0.1"}, 0.1},
+		{[]string{"--spawn-rate=0"}, 0},
+		{[]string{"--sink-rate=0", "--spawn-rate=2"}, 0},
+		{[]string{"--spawn-rate=0", "--sink-rate=1.5"}, 1.5},
+	} {
+		os.Args = append([]string{"worker", "--server=localhost", "--hosts", "--encryption=no"}, testCase.args...)
+		cfg, err := initConfiguration("mod_gearman_worker", "", printUsage, checkForReasonableConfig)
+		require.NoError(t, err)
+		assert.InDelta(t, testCase.want, cfg.sinkRate, 0, "args: %v", testCase.args)
+	}
+}
+
 func TestRestrictCommandCharactersConfiguration(t *testing.T) {
 	t.Run("default", func(t *testing.T) {
 		var testConfig config

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"path"
 	"path/filepath"
@@ -37,8 +38,8 @@ type config struct {
 	numResultWorker           int
 	idleTimeout               int
 	maxAge                    int
-	spawnRate                 int
-	sinkRate                  int
+	spawnRate                 float64
+	sinkRate                  float64
 	loadLimit1                float64
 	loadLimit5                float64
 	loadLimit15               float64
@@ -102,7 +103,7 @@ func (config *config) setDefaultValues() {
 	config.maxWorker = 20
 	config.numResultWorker = 0
 	config.spawnRate = 3
-	config.sinkRate = 1
+	config.sinkRate = -1 // Inherit the final spawn-rate when sink-rate is omitted.
 	config.backgroundingThreshold = 30
 	config.loadCPUMulti = 2.5
 	config.memLimit = 70
@@ -163,8 +164,8 @@ func (config *config) dump() {
 	log.Debugf("numResultWorker               %d\n", config.numResultWorker)
 	log.Debugf("idleTimeout                   %ds\n", config.idleTimeout)
 	log.Debugf("maxAge                        %d\n", config.maxAge)
-	log.Debugf("spawnRate                     %d/s\n", config.spawnRate)
-	log.Debugf("sinkRate                      %d/s\n", config.sinkRate)
+	log.Debugf("spawnRate                     %g/s\n", config.spawnRate)
+	log.Debugf("sinkRate                      %g/s\n", config.sinkRate)
 	log.Debugf("loadLimit1                    %.2f\n", config.loadLimit1)
 	log.Debugf("loadLimit5                    %.2f\n", config.loadLimit5)
 	log.Debugf("loadLimit15                   %.2f\n", config.loadLimit15)
@@ -281,10 +282,16 @@ func (config *config) parseConfigItem(raw string) error {
 		config.idleTimeout = getInt(value)
 	case "max-age":
 		config.maxAge = getInt(value)
-	case "spawn-rate":
-		config.spawnRate = getInt(value)
-	case "sink-rate":
-		config.sinkRate = getInt(value)
+	case "spawn-rate", "sink-rate":
+		rate, err := strconv.ParseFloat(value, 64)
+		if err != nil || rate < 0 || math.IsNaN(rate) || math.IsInf(rate, 0) {
+			return fmt.Errorf("invalid %s: %q", key, value)
+		}
+		if key == "spawn-rate" {
+			config.spawnRate = rate
+		} else {
+			config.sinkRate = rate
+		}
 	case "load_limit1":
 		config.loadLimit1 = getFloat(value)
 	case "load_limit5":

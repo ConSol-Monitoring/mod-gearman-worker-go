@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"fmt"
+	"math"
 	"net"
 	"net/http"
 	hpprof "net/http/pprof"
@@ -50,6 +51,8 @@ type mainWorker struct {
 	key                 []byte
 	tasks               int
 	idleSince           time.Time
+	sinkTicks           uint64
+	spawnTicks          uint64
 	serverStatus        map[string]string
 	running             bool
 	cpuProfileHandler   *os.File
@@ -112,6 +115,8 @@ func (w *mainWorker) InitDebugOptions() {
 func (w *mainWorker) manageWorkers(initialStart int) (reason string) {
 	// if there are no servers, we cannot do anything
 	if len(w.ActiveServerList()) == 0 {
+		w.sinkTicks = 0
+		w.spawnTicks = 0
 		log.Tracef("manageWorkers: no active servers available, retrying...")
 
 		return ""
@@ -176,6 +181,7 @@ func (w *mainWorker) adjustWorkers() string {
 	}
 	w.resourceLimited.Store(!ok)
 	if !ok {
+		w.spawnTicks = 0
 		w.idleSince = time.Time{}
 		w.reduceWorkers(true)
 
@@ -184,16 +190,19 @@ func (w *mainWorker) adjustWorkers() string {
 
 	total := w.workerCount()
 	if w.activeWorkers < total {
-		w.adjustWorkerBottomLevel(total)
+		w.spawnTicks = 0
+		if w.idleLongEnough(total) {
+			w.reduceWorkers(false)
+		} else {
+			w.sinkTicks = 0
+		}
 
 		return ""
 	}
 	w.idleSince = time.Time{}
+	w.sinkTicks = 0
 	// start new workers at spawn speed
-	for range w.cfg.spawnRate {
-		if w.workerCount() >= w.cfg.maxWorker {
-			break
-		}
+	for range workerBudget(w.cfg.spawnRate, &w.spawnTicks, w.cfg.maxWorker-total) {
 		log.Tracef("manageWorkers: starting one...")
 		worker := newWorker("check", w.cfg, w)
 		w.registerWorker(worker)
@@ -204,57 +213,77 @@ func (w *mainWorker) adjustWorkers() string {
 }
 
 // check if we have too many workers (less than 90% UtilizationWatermarkLow) active and above minWorker)
-func (w *mainWorker) adjustWorkerBottomLevel(total int) {
+func (w *mainWorker) idleLongEnough(total int) bool {
 	// below minimum level
 	if total <= w.cfg.minWorker {
 		w.idleSince = time.Time{}
 
-		return
+		return false
 	}
 	// above 90% (UtilizationWatermarkLow) utilization
 	if (w.activeWorkers*100)/total >= UtilizationWatermarkLow {
 		w.idleSince = time.Time{}
 
-		return
+		return false
 	}
 	// start the idle timeout when utilization first drops below the watermark
 	if w.idleSince.IsZero() {
 		w.idleSince = time.Now()
 
-		return
-	}
-	// not idling long enough
-	if time.Since(w.idleSince) <= time.Duration(w.cfg.idleTimeout)*time.Second {
-		return
+		return false
 	}
 
-	w.reduceWorkers(false)
+	return time.Since(w.idleSince) > time.Duration(w.cfg.idleTimeout)*time.Second
+}
+
+func workerBudget(rate float64, ticks *uint64, limit int) int {
+	if rate == 0 || limit <= 0 {
+		*ticks = 0
+
+		return 0
+	}
+	*ticks++
+	if rate >= float64(limit) {
+		return limit
+	}
+	// Compute cumulative quotas so repeated additions of 0.1 don't delay the tenth tick.
+	previous := math.Floor(float64(*ticks-1) * rate)
+
+	return int(math.Floor(float64(*ticks)*rate) - previous)
 }
 
 func (w *mainWorker) reduceWorkers(includeBusy bool) {
-	sinkRate := w.cfg.sinkRate
-	if sinkRate <= 0 {
-		sinkRate = w.cfg.spawnRate
+	if w.cfg.sinkRate == 0 {
+		return
 	}
 	w.workerMapLock.RLock()
 	defer w.workerMapLock.RUnlock()
 	remaining := len(w.workerMap)
+	eligible := false
 	for _, worker := range w.workerMap {
 		if worker.stopping.Load() {
 			remaining--
+		} else if includeBusy || worker.activeJobs.Load() == 0 {
+			eligible = true
 		}
 	}
+	if remaining <= w.cfg.minWorker || !eligible {
+		w.sinkTicks = 0
+
+		return
+	}
+	budget := workerBudget(w.cfg.sinkRate, &w.sinkTicks, remaining-w.cfg.minWorker)
 	for _, busy := range []bool{false, true} {
 		if busy && !includeBusy {
 			return
 		}
 		for _, worker := range w.workerMap {
-			if remaining <= w.cfg.minWorker || sinkRate <= 0 {
+			if remaining <= w.cfg.minWorker || budget <= 0 {
 				return
 			}
 			if (worker.activeJobs.Load() > 0) == busy && worker.stopping.CompareAndSwap(false, true) {
 				remaining--
-				sinkRate--
+				budget--
 				log.Debugf("manageWorkers: retiring worker %s (busy: %t)", worker.id, busy)
 				go worker.Shutdown()
 			}
@@ -330,6 +359,12 @@ func (w *mainWorker) applyConfigChanges() (restartRequired bool, cfg *config) {
 		// recreate cipher
 		key := getKey(cfg)
 		myCipher = createCipher(key, cfg.encryption)
+		if w.cfg.sinkRate != cfg.sinkRate {
+			w.sinkTicks = 0
+		}
+		if w.cfg.spawnRate != cfg.spawnRate {
+			w.spawnTicks = 0
+		}
 		w.cfg = cfg
 		log.Debugf("reloading configuration finished, no worker restart necessary")
 	}

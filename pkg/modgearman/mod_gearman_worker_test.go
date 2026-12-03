@@ -60,6 +60,80 @@ func TestRetireWorkersUnderPressure(t *testing.T) {
 	}
 }
 
+func TestFractionalSinkRate(t *testing.T) {
+	for _, testCase := range []struct {
+		setting string
+		ticks   int
+		rate    float64
+	}{
+		{"sink-rate = 0.1", 10, 0.1},
+		{"sink-rate = 1.5", 4, 1.5},
+		{"sink-rate = 0", 10, 0},
+	} {
+		t.Run(testCase.setting, func(t *testing.T) {
+			cfg := config{loadLimit1: 1, maxWorker: 10, spawnRate: 3}
+			if err := cfg.parseConfigItem(testCase.setting); err != nil {
+				t.Fatal(err)
+			}
+			pool := &mainWorker{
+				cfg: &cfg, workerMapLock: new(sync.RWMutex), workerMap: make(map[string]*worker),
+				activeWorkers: cfg.maxWorker, min1: 2,
+			}
+			for i := range cfg.maxWorker {
+				wrk := &worker{}
+				wrk.activeJobs.Store(1)
+				pool.workerMap[fmt.Sprint(i)] = wrk
+			}
+			pool.adjustWorkers()
+			pool.min1 = 0
+			pool.adjustWorkers() // Recovery discards the first tick's fractional credit.
+			pool.min1 = 2
+			for tick := 1; tick <= testCase.ticks; tick++ {
+				pool.adjustWorkers()
+				stopping := 0
+				for _, wrk := range pool.workerMap {
+					if wrk.stopping.Load() {
+						stopping++
+					}
+				}
+				want := int(testCase.rate) + int(float64(tick)*testCase.rate)
+				if stopping != want {
+					t.Fatalf("tick %d: %d retiring, want %d", tick, stopping, want)
+				}
+			}
+		})
+	}
+}
+
+func TestSpawnBudget(t *testing.T) {
+	for _, testCase := range []struct {
+		setting string
+		budgets []int
+	}{
+		{"spawn-rate = 0.1", []int{0, 0, 0, 0, 0, 0, 0, 0, 0, 1}},
+		{"spawn-rate = 1.5", []int{1, 2, 1, 2}},
+		{"spawn-rate = 3", []int{3, 3}},
+		{"spawn-rate = 0", []int{0, 0}},
+	} {
+		t.Run(testCase.setting, func(t *testing.T) {
+			cfg := config{}
+			cfg.setDefaultValues()
+			if err := cfg.parseConfigItem(testCase.setting); err != nil {
+				t.Fatal(err)
+			}
+			var ticks uint64
+			for tick, want := range testCase.budgets {
+				if got := workerBudget(cfg.spawnRate, &ticks, 4); got != want {
+					t.Fatalf("tick %d: spawn budget %d, want %d", tick+1, got, want)
+				}
+			}
+			if got := workerBudget(cfg.spawnRate, &ticks, 0); got != 0 || ticks != 0 {
+				t.Fatal("expected no spawns or accrued ticks at max-worker")
+			}
+		})
+	}
+}
+
 func BenchmarkJobs(b *testing.B) {
 	// prepare benchmark
 	b.StopTimer()
