@@ -3,6 +3,7 @@ This file documents the revision history for the Mod-Gearman-Worker-Go
 next:
           - support fractional spawn-rate and sink-rate; set either to zero to disable that direction
           - use spawn-rate as the default when sink-rate is omitted
+          - set sink-rate to 0.5 workers per second in the shipped worker.cfg
           - retire busy workers at sink-rate when load or memory limits are hit
           - fix leaking connections in embedded check_prometheus
 
