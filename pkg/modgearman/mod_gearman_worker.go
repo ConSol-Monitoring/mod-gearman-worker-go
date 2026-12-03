@@ -467,7 +467,7 @@ func printVersion(config *config) {
 	fmt.Fprintf(os.Stdout, "internal check libraries:\n")
 	for _, lib := range info.Deps {
 		switch {
-		case strings.Contains(lib.Path, "/check_nsc_web"),
+		case strings.Contains(lib.Path, "/check_snclient"),
 			strings.Contains(lib.Path, "/check_prometheus"),
 			config.debug >= LogLevelTrace:
 			fmt.Fprintf(os.Stdout, "  - %-50s - %s\n", lib.Path, lib.Version)
