@@ -10,8 +10,8 @@ github.com/clipperhouse/uax29/v2 v2.7.0 h1:+gs4oBZ2gPfVrKPthwbMzWZDaAFPGYK72F0NJ
 github.com/clipperhouse/uax29/v2 v2.7.0/go.mod h1:EFJ2TJMRUaplDxHKj1qAEhCtQPW2tJSwu5BF98AuoVM=
 github.com/codegangsta/inject v0.0.0-20150114235600-33e0aa1cb7c0/go.mod h1:4Zcjuz89kmFXt9morQgcfYZAYZ5n8WHjt81YYWIwtTM=
 github.com/codeskyblue/go-sh v0.0.0-20200712050446-30169cf553fe/go.mod h1:VQx0hjo2oUeQkQUET7wRwradO6f+fN5jzXgB/zROxxE=
-github.com/consol-monitoring/check_prometheus v0.0.0-20261201154824-fa133ef09f36 h1:gQKW646FEb24xF72ewa/J6qLQMZXxV0sDgzx1h3+CfQ=
-github.com/consol-monitoring/check_prometheus v0.0.0-20261201154824-fa133ef09f36/go.mod h1:s7LEh2BUgdH/+gXKpj4ZFrlr3PYBE/Xy6c8O9/S9UB4=
+github.com/consol-monitoring/check_prometheus v0.0.0-20261202152222-071c9a6895b0 h1:3gP2fwFY7YswHRkpk3a61QH17nrOh6EkJbdd/2I8oYo=
+github.com/consol-monitoring/check_prometheus v0.0.0-20261202152222-071c9a6895b0/go.mod h1:LDz4yfhmePjTfdWvUYRASqp81WJ7wve+ZJ5MCLdiZhI=
 github.com/consol-monitoring/check_snclient v0.7.7-0.20261120210119-e933af584776 h1:dtkgfcwehMSRaeLOEdka0lcrKev2Qkrp1z1C3n80cHY=
 github.com/consol-monitoring/check_snclient v0.7.7-0.20261120210119-e933af584776/go.mod h1:JCs6X1HJVU0E+vbZC2DTe6mzpstPnnzuyJRAL5pk2tg=
 github.com/consol-monitoring/check_x v0.0.0-20260709081430-c4562508a464 h1:jydMWhJBPK8jytOWm6uYdTBqk5x74vo7w8r6ssvZ0qY=
@@ -91,8 +91,8 @@ github.com/smartystreets/assertions v0.0.0-20180927180507-b2de0cb4f26d/go.mod h1
 github.com/smartystreets/goconvey v0.0.0-20190731233626-505e41936337/go.mod h1:syvi0/a8iFYH4r/RixwvyeAJjdLS9QV7WQ/tjFTllLA=
 github.com/sni/g2 v0.0.0-20190123131438-388ba74fd273 h1:vVgNCdcpBTg/GJybSPTxp5BTSfmQ47jcAm0DOVa4QIY=
 github.com/sni/g2 v0.0.0-20190123131438-388ba74fd273/go.mod h1:DuQ2wZZjzPL6OyWEp2lceYY2G0Wg7/h071oeJ7EgnmM=
-github.com/sni/shelltoken v0.0.0-20260824150518-ba5b457dfc8c h1:dzIAFzmy17l/0QXHKu0UZuCQI9sJ5Vh5xEBvxCHiYxA=
-github.com/sni/shelltoken v0.0.0-20260824150518-ba5b457dfc8c/go.mod h1:Vjr+Pc+WeE1I3gsH80uhtMVlK6S79tCsW+OIlbtnQoA=
+github.com/sni/shelltoken v0.0.0-20261207112554-4ccd87907f7c h1:616wTswYmg/KDyRYkJ9nxtPt0X1r3AdZHAjnGLgZhLE=
+github.com/sni/shelltoken v0.0.0-20261207112554-4ccd87907f7c/go.mod h1:k78hricYsagy5ce30O4sPGVF5Pz9b8Rmyucf85Masvs=
 github.com/spf13/cobra v0.0.3/go.mod h1:1l0Ry5zgKvJasoi3XT1TypsSe7PqH0Sj9dhYf7v3XqQ=
 github.com/spf13/pflag v1.0.3/go.mod h1:DYY7MBk1bdzusC3SYhjObp+wFpr4gzcvqqNjLnInEg4=
 github.com/stretchr/objx v0.1.0/go.mod h1:HFkY916IF+rwdDfMAkV7OtwuqBVzrE8GR6GFx+wExME=

@@ -4,14 +4,14 @@ go 1.26.6
 
 require (
 	github.com/appscode/g2 v0.0.0-20190123131438-388ba74fd273
-	github.com/consol-monitoring/check_prometheus v0.0.0-20261201154824-fa133ef09f36
+	github.com/consol-monitoring/check_prometheus v0.0.0-20261202152222-071c9a6895b0
 	github.com/consol-monitoring/check_snclient v0.7.7-0.20261120210119-e933af584776
 	github.com/kdar/factorlog v0.0.0-20211012144011-6ea75a169038
 	github.com/nsf/termbox-go v1.1.2
 	github.com/prometheus/client_golang v1.25.0
 	github.com/prometheus/client_model v0.6.3
 	github.com/sevlyar/go-daemon v0.1.7
-	github.com/sni/shelltoken v0.0.0-20260824150518-ba5b457dfc8c
+	github.com/sni/shelltoken v0.0.0-20261207112554-4ccd87907f7c
 	github.com/stretchr/testify v1.12.1
 )
 
