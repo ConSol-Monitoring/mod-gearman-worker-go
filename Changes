@@ -6,6 +6,10 @@ next:
           - set sink-rate to 0.5 workers per second in the shipped worker.cfg
           - retire busy workers at sink-rate when load or memory limits are hit
           - fix leaking connections in embedded check_prometheus
+          - do not start new workers or run new checks while a worker stop is in
+            progress (StopAllWorker sets a stop flag which manageWorkers honors)
+          - log the reason when all workers are stopped and when gearmand
+            connection changes trigger a worker restart
 
 1.7.3    Fri Oct  9 13:22:31 CEST 2026
           - add support for check_snclient

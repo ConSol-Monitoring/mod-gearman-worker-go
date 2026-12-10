@@ -44,6 +44,7 @@ type mainWorker struct {
 	memTotal            uint64
 	memFree             uint64
 	resourceLimited     atomic.Bool
+	stoppingAll         atomic.Bool // set while StopAllWorker runs, no new workers may be started
 	maxOpenFiles        uint64
 	maxPossibleWorker   int
 	curBallooningWorker int
@@ -112,12 +113,20 @@ func (w *mainWorker) InitDebugOptions() {
 	}
 }
 
+// manageWorkers starts the min workers, manages the worker list, spawns new
+// workers if needed and retires workers that are no longer needed.
+// While StopAllWorker is in flight it must not start new workers or accept new
+// jobs, otherwise fresh workers grab requeued jobs and their results get canceled.
 func (w *mainWorker) manageWorkers(initialStart int) (reason string) {
+	if w.stoppingAll.Load() {
+		log.Tracef("manageWorkers: skipped, worker stop in progress")
+		return ""
+	}
 	// if there are no servers, we cannot do anything
 	if len(w.ActiveServerList()) == 0 {
 		w.sinkTicks = 0
 		w.spawnTicks = 0
-		log.Tracef("manageWorkers: no active servers available, retrying...")
+		log.Debug("manageWorkers: no active gearmand servers available, skipping worker management")
 
 		return ""
 	}
@@ -608,8 +617,18 @@ func (w *mainWorker) Shutdown(exitState MainStateType) {
 
 // StopAllWorker stops all check worker and the status worker
 func (w *mainWorker) StopAllWorker(state MainStateType) {
+	w.stoppingAll.Store(true)
+	defer w.stoppingAll.Store(false)
 	w.workerMapLock.RLock()
 	workerNum := len(w.workerMap)
+	w.workerMapLock.RUnlock()
+	log.Infof("stopping all workers (reason: %s): %d workers will be stopped",
+		map[MainStateType]string{
+			Shutdown:           "sigint",
+			ShutdownGraceFully: "sigterm or lost gearmand connection",
+			Reload:             "reload",
+		}[state], workerNum)
+	w.workerMapLock.RLock()
 	if workerNum == 0 {
 		w.workerMapLock.RUnlock()
 		w.StopStatusWorker()

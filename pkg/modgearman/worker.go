@@ -254,7 +254,7 @@ func (worker *worker) errorHandler(err error) {
 	}
 	if discoErr, ok := errors.AsType[*libworker.WorkerDisconnectError](err); ok {
 		_, addr := discoErr.Server()
-		log.Debugf("worker disconnect: %w from %s", err, addr)
+		log.Debugf("worker disconnect from %s: %v", addr, err)
 		worker.mainWorker.SetServerStatus(addr, discoErr.Error())
 	} else {
 		log.Errorf("worker error: %w: %s", err, err.Error())
@@ -282,7 +282,7 @@ func (worker *worker) Cancel() {
 	if worker.activeJobs.Load() == 0 {
 		return
 	}
-	log.Debugf("worker %s cancling current jobs", worker.id)
+	log.Debugf("worker %s canceling current jobs", worker.id)
 	worker.lock.Lock()
 	for _, j := range worker.jobs {
 		if j.Cancel == nil {
