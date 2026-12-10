@@ -23,10 +23,10 @@ const (
 
 func TestManageWorkersSkippedWhileStoppingAll(t *testing.T) {
 	pool := &mainWorker{
-		cfg: &config{minWorker: 1, maxWorker: 2},
+		cfg:           &config{minWorker: 1, maxWorker: 2},
 		workerMapLock: new(sync.RWMutex),
-		workerMap: make(map[string]*worker),
-		serverStatus: map[string]string{"127.0.0.1:1": ""},
+		workerMap:     make(map[string]*worker),
+		serverStatus:  map[string]string{"127.0.0.1:1": ""},
 	}
 	pool.cfg.server = []string{"127.0.0.1:1"}
 

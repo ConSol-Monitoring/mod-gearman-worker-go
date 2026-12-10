@@ -120,6 +120,7 @@ func (w *mainWorker) InitDebugOptions() {
 func (w *mainWorker) manageWorkers(initialStart int) (reason string) {
 	if w.stoppingAll.Load() {
 		log.Tracef("manageWorkers: skipped, worker stop in progress")
+
 		return ""
 	}
 	// if there are no servers, we cannot do anything
