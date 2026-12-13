@@ -536,9 +536,9 @@ func (w *mainWorker) RetryFailedConnections() bool {
 	changed := false
 	for _, address := range w.cfg.server {
 		w.workerMapLock.RLock()
-		status, ok := w.serverStatus[address]
+		status, statusKnown := w.serverStatus[address]
 		w.workerMapLock.RUnlock()
-		wasReachable := ok && status == ""
+		wasReachable := statusKnown && status == ""
 		con, err := net.DialTimeout("tcp", address, DefaultConnectionTimeout*time.Second)
 		w.workerMapLock.Lock()
 		if err != nil {
@@ -556,7 +556,7 @@ func (w *mainWorker) RetryFailedConnections() bool {
 		w.workerMapLock.Unlock()
 		if wasReachable && err != nil {
 			log.Warnf("gearmand %s: reachable -> unreachable (TCP probe failed: %v)", address, err)
-		} else if ok && !wasReachable && err == nil {
+		} else if statusKnown && !wasReachable && err == nil {
 			log.Warnf("gearmand %s: unreachable -> reachable (TCP probe succeeded; previous error: %s)", address, status)
 		}
 	}
