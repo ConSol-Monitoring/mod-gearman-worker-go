@@ -210,7 +210,7 @@ func mainLoop(cfg *config, osSignalChan chan os.Signal, workerMap map[string]*wo
 			// triggers a worker restart cycle: stop all workers, manageWorkers
 			// starts fresh ones on the next tick
 			if mainworker.RetryFailedConnections() {
-				log.Warnf("gearmand connection status changed, restarting all workers to re-establish connections")
+				log.Debug("gearmand connection status changed, restarting all workers")
 				mainworker.StopAllWorker(ShutdownGraceFully)
 			}
 			time.Sleep(ConnectionRetryInterval * time.Second)

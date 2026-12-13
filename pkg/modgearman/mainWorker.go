@@ -538,25 +538,27 @@ func (w *mainWorker) RetryFailedConnections() bool {
 		w.workerMapLock.RLock()
 		status, ok := w.serverStatus[address]
 		w.workerMapLock.RUnlock()
-		previous := true
-		if !ok || status != "" {
-			previous = false
-		}
+		wasReachable := ok && status == ""
 		con, err := net.DialTimeout("tcp", address, DefaultConnectionTimeout*time.Second)
 		w.workerMapLock.Lock()
 		if err != nil {
 			w.serverStatus[address] = err.Error()
-			if previous {
+			if wasReachable {
 				changed = true
 			}
 		} else {
 			con.Close()
 			w.serverStatus[address] = ""
-			if !previous {
+			if !wasReachable {
 				changed = true
 			}
 		}
 		w.workerMapLock.Unlock()
+		if wasReachable && err != nil {
+			log.Warnf("gearmand %s: reachable -> unreachable (TCP probe failed: %v)", address, err)
+		} else if ok && !wasReachable && err == nil {
+			log.Warnf("gearmand %s: unreachable -> reachable (TCP probe succeeded; previous error: %s)", address, status)
+		}
 	}
 
 	return changed
@@ -623,12 +625,7 @@ func (w *mainWorker) StopAllWorker(state MainStateType) {
 	w.workerMapLock.RLock()
 	workerNum := len(w.workerMap)
 	w.workerMapLock.RUnlock()
-	log.Infof("stopping all workers (reason: %s): %d workers will be stopped",
-		map[MainStateType]string{
-			Shutdown:           "sigint",
-			ShutdownGraceFully: "sigterm or lost gearmand connection",
-			Reload:             "reload",
-		}[state], workerNum)
+	log.Infof("stopping all workers: %d registered check workers", workerNum)
 	w.workerMapLock.RLock()
 	if workerNum == 0 {
 		w.workerMapLock.RUnlock()
