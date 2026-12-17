@@ -191,9 +191,15 @@ func (w *mainWorker) adjustWorkers() string {
 	}
 	w.resourceLimited.Store(!ok)
 	if !ok {
+		// only report the limit if a spawn would have happened at all
+		canSpawn := w.cfg.spawnRate != 0 && w.workerCount() < w.cfg.maxWorker
 		w.spawnTicks = 0
 		w.idleSince = time.Time{}
 		w.reduceWorkers(true)
+
+		if !canSpawn {
+			return ""
+		}
 
 		return reason
 	}
